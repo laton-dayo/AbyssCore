@@ -1,0 +1,113 @@
+@import "tailwindcss";
+
+@layer base {
+  html,
+  body,
+  #root {
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    font-family: "M PLUS 1p", system-ui, -apple-system, sans-serif;
+    background-color: #090b10;
+    color: #f1f5f9;
+  }
+}
+
+.font-pixel {
+  font-family: "DotGothic16", "M PLUS 1p", monospace;
+}
+
+.font-mono-num {
+  font-family: "JetBrains Mono", monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Core Keeper inspired warm wood/leather pixel UI panels */
+.ck-panel {
+  background-color: #936f47;
+  border: 2px solid #352010;
+  box-shadow:
+    inset 2px 2px 0 #cca26e,
+    inset -2px -2px 0 #624426,
+    0 10px 26px rgba(0, 0, 0, 0.68);
+}
+
+.ck-panel-dark {
+  background-color: #70502f;
+  border: 2px solid #352010;
+  box-shadow:
+    inset 1px 1px 0 #9f784c,
+    inset -1px -1px 0 #4a3119;
+}
+
+.ck-slot {
+  background-color: #634528;
+  border: 2px solid #3b2613;
+  box-shadow: inset 1px 1px 0 #4a311a;
+}
+
+/* Core Keeper Salvage & Repair Station steel-blue UI panels */
+.ck-panel-blue {
+  background-color: #7890b5;
+  border: 2px solid #243044;
+  box-shadow:
+    inset 2px 2px 0 #a9c0e3,
+    inset -2px -2px 0 #4a5e7d,
+    0 10px 26px rgba(0, 0, 0, 0.68);
+}
+
+.ck-panel-blue-dark {
+  background-color: #55698a;
+  border: 2px solid #243044;
+  box-shadow:
+    inset 1px 1px 0 #829bc2,
+    inset -1px -1px 0 #394862;
+}
+
+.ck-slot-blue {
+  background-color: #536788;
+  border: 2px solid #2a374d;
+  box-shadow: inset 1px 1px 0 #3a4a66;
+}
+
+.ck-tooltip {
+  background-color: #0d172b;
+  border: 2px solid #60a5fa;
+  box-shadow:
+    inset 0 0 0 1px #1e3a8a,
+    0 8px 20px rgba(0, 0, 0, 0.75);
+}
+
+.ck-map-frame {
+  background-color: #08121e;
+  border: 2px solid #38bdf8;
+  box-shadow:
+    0 0 18px rgba(56, 189, 248, 0.35),
+    inset 0 0 0 2px #0c4a6e;
+}
+
+/* Custom subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: rgba(53, 32, 16, 0.5);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(204, 162, 110, 0.55);
+  border-radius: 2px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(204, 162, 110, 0.8);
+}

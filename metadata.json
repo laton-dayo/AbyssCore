@@ -1,0 +1,6 @@
+{
+  "name": "アビスコア - 地下採掘サバイバル",
+  "description": "未知の地下世界を採掘し、資源を集め、拠点を築き、強大なボスに挑む2D見下ろし型採掘サバイバルゲーム。",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
