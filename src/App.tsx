@@ -376,6 +376,24 @@ export default function App() {
         return;
       }
 
+      // Wall verification scene (dev-mode only): switch patterns with number keys
+      if (devModeEnabled && canUseDevMode()) {
+        const patternMap: Record<string, 'none' | 'single' | 'horizontal' | 'vertical' | 'l-shape' | 'chunk-boundary'> = {
+          Digit1: 'single',
+          Digit2: 'horizontal',
+          Digit3: 'vertical',
+          Digit4: 'l-shape',
+          Digit5: 'chunk-boundary',
+          Digit0: 'none',
+        };
+        const target = patternMap[e.code];
+        if (target !== undefined) {
+          e.preventDefault();
+          engine.setupWallVerification(target);
+          return;
+        }
+      }
+
       if (phaseRef.current !== GamePhase.PLAYING) return;
 
       // Inventory toggle (Tab)

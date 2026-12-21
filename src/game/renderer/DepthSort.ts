@@ -23,6 +23,8 @@ export enum SortableRenderKind {
   PLAYER = 11,
   PROJECTILE = 12,
   DEBUG_CHEST = 13,
+  WALL_BASE = 14,
+  WALL_OVERHANG = 15,
 }
 
 export enum SortableSubLayer {
@@ -272,6 +274,14 @@ export function getTileRenderBehavior(tile: TileType): TileRenderBehavior {
 }
 
 export function computeWallSortY(ty: number): number {
+  return ty + 1.0;
+}
+
+export function computeWallBaseSortY(ty: number): number {
+  return ty + 0.5;
+}
+
+export function computeWallOverhangSortY(ty: number): number {
   return ty + 1.0;
 }
 

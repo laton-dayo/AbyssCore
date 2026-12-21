@@ -326,6 +326,82 @@ export class GameEngine {
   private skylightsSet: Set<string> = new Set();
   public debugItemsGrantedInSession = false;
 
+  // Wall verification scene (dev-mode only). When set, places test walls and
+  // positions the player for occlusion verification. Does not affect save data.
+  public wallVerificationPattern: 'none' | 'single' | 'horizontal' | 'vertical' | 'l-shape' | 'chunk-boundary' = 'none';
+  private _wallVerificationAnchorTx = 0;
+  private _wallVerificationAnchorTy = 0;
+
+  public setupWallVerification(pattern: 'none' | 'single' | 'horizontal' | 'vertical' | 'l-shape' | 'chunk-boundary'): void {
+    if (!isDevModeEnabled()) return;
+    this.wallVerificationPattern = pattern;
+    if (pattern === 'none') {
+      this.clearWallVerification();
+      return;
+    }
+    // Use a safe area near the core for verification scenes
+    const { cx, cy } = this.getCoreCenter();
+    this._wallVerificationAnchorTx = cx;
+    this._wallVerificationAnchorTy = cy;
+
+    // Clear a verification area (stone floor)
+    const minTx = this._wallVerificationAnchorTx - 12;
+    const maxTx = this._wallVerificationAnchorTx + 12;
+    const minTy = this._wallVerificationAnchorTy - 12;
+    const maxTy = this._wallVerificationAnchorTy + 12;
+    for (let ty = minTy; ty <= maxTy; ty++) {
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        this.setTile(tx, ty, TileType.STONE_FLOOR);
+        this.setBaseFloor(tx, ty, TileType.STONE_FLOOR);
+        this.setExplored(tx, ty, 1);
+      }
+    }
+
+    // Position player at center of verification area
+    this.player.x = this._wallVerificationAnchorTx + 0.5;
+    this.player.y = this._wallVerificationAnchorTy + 2.5;
+    this.cameraX = this.player.x;
+    this.cameraY = this.player.y;
+
+    // Place walls according to pattern
+    const ax = this._wallVerificationAnchorTx;
+    const ay = this._wallVerificationAnchorTy;
+    if (pattern === 'single') {
+      this.setTile(ax, ay, TileType.STONE_WALL);
+    } else if (pattern === 'horizontal') {
+      for (let dx = -3; dx <= 3; dx++) this.setTile(ax + dx, ay, TileType.STONE_WALL);
+    } else if (pattern === 'vertical') {
+      for (let dy = -3; dy <= 3; dy++) this.setTile(ax, ay + dy, TileType.STONE_WALL);
+    } else if (pattern === 'l-shape') {
+      this.setTile(ax, ay, TileType.STONE_WALL);
+      this.setTile(ax + 1, ay, TileType.STONE_WALL);
+      this.setTile(ax + 2, ay, TileType.STONE_WALL);
+      this.setTile(ax + 2, ay + 1, TileType.STONE_WALL);
+      this.setTile(ax + 2, ay + 2, TileType.STONE_WALL);
+    } else if (pattern === 'chunk-boundary') {
+      // Chunk size is 32. Place walls straddling cx=0/1 boundary at tx=31/32.
+      const btx = 31;
+      const bty = ay;
+      this.setTile(btx, bty, TileType.STONE_WALL);
+      this.setTile(btx + 1, bty, TileType.STONE_WALL);
+      // Also a second row south for approach
+      this.setTile(btx, bty + 1, TileType.STONE_WALL);
+      this.setTile(btx + 1, bty + 1, TileType.STONE_WALL);
+      this.player.x = btx + 1.5;
+      this.player.y = bty + 2.5;
+      this.cameraX = this.player.x;
+      this.cameraY = this.player.y;
+    }
+  }
+
+  public clearWallVerification(): void {
+    this.wallVerificationPattern = 'none';
+  }
+
+  public getWallVerificationPattern(): 'none' | 'single' | 'horizontal' | 'vertical' | 'l-shape' | 'chunk-boundary' {
+    return this.wallVerificationPattern;
+  }
+
   private worldRenderer = new WorldRenderer();
   private renderFurnaceVisualStates = new Map<string, FurnaceRenderVisualState>();
   private renderCookingPotVisualStates = new Map<string, CookingPotRenderVisualState>();
@@ -10046,6 +10122,28 @@ export class GameEngine {
     const snapshot = this.buildRenderWorldSnapshot(width, height);
     if (!snapshot) return;
     this.worldRenderer.render(ctx, snapshot);
+
+    // Dev-mode wall verification overlay: shows current pattern and player/wall info
+    if (isDevModeEnabled() && this.wallVerificationPattern !== 'none') {
+      ctx.save();
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.fillStyle = '#000000';
+      ctx.fillRect(10, 10, 420, 110);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '14px monospace';
+      ctx.textAlign = 'left';
+      const lines = [
+        `Wall Verification: ${this.wallVerificationPattern}`,
+        `Player: (${this.player.x.toFixed(2)}, ${this.player.y.toFixed(2)})`,
+        `Camera: (${this.cameraX.toFixed(2)}, ${this.cameraY.toFixed(2)})`,
+        `Keys 1-5: single/horizontal/vertical/l-shape/chunk-boundary`,
+        `Key 0: clear verification scene`,
+      ];
+      lines.forEach((line, i) => {
+        ctx.fillText(line, 20, 30 + i * 18);
+      });
+      ctx.restore();
+    }
   }
 
   private getMapTileColor(t: TileType): string {

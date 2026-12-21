@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>オートタイル修正前後 比較プレビュー (Phase 3-⑤A-2)</title>
+<style>
+  :root { --bg: #12121e; --muted: #9aa0b2; --text: #e8eaee; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; padding: 20px; }
+  header { border-bottom: 1px solid #334055; padding-bottom: 14px; margin-bottom: 20px; }
+  h1 { font-size: 1.4rem; margin: 0 0 4px 0; letter-spacing: -0.5px; }
+  h2 { font-size: 1.05rem; margin: 22px 0 8px 0; color: #cfd8e4; border-bottom: 1px solid #334055; padding-bottom: 3px; }
+  h3 { font-size: 0.9rem; margin: 12px 0 5px 0; color: #b9c2d0; }
+  p.note { font-size: 0.86rem; color: var(--muted); margin: 4px 0 14px 0; max-width: 900px; line-height: 1.5; }
+  canvas { image-rendering: pixelated; background: #161823; border: 1px solid #334055; display: block; margin: 2px; }
+  .row { display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 16px; }
+  .pair { display: flex; gap: 10px; align-items: flex-start; margin-bottom: 14px; flex-wrap: wrap; }
+  .cell { display: flex; flex-direction: column; align-items: center; }
+  .cap { font-size: 0.8rem; color: var(--muted); margin-top: 5px; text-align: center; line-height: 1.35; max-width: 200px; }
+  .tag { font-size: 0.72rem; font-weight: bold; padding: 1px 6px; border-radius: 3px; margin-bottom: 2px; }
+  .old { background: #3a2a2a; color: #f5a623; border: 1px solid #5c4030; }
+  .new { background: #2a3a3a; color: #58d68d; border: 1px solid #305c4f; }
+  table { border-collapse: collapse; font-size: 0.82rem; margin-top: 8px; width: 100%; }
+  th, td { border: 1px solid #334055; padding: 4px 6px; text-align: left; color: var(--text); }
+  th { background: #2a2a3a; color: #cfd8e4; }
+  tr:nth-child(even) td { background: #1c1c2a; }
+  .legend { display: flex; gap: 14px; font-size: 0.8rem; color: var(--muted); margin-bottom: 10px; flex-wrap: wrap; }
+  .chip { display: inline-block; width: 10px; height: 10px; border: 1px solid #444; margin-right: 5px; vertical-align: -1px; }
+  .dir-l { background: #ff7b72; } .dir-r { background: #ffa657; } .dir-u { background: #79c0ff; } .dir-d { background: #58d68d; }
+  .void { background: #161823; }
+  .page { max-width: 1080px; margin: 0 auto; }
+  footer { margin-top: 36px; padding-top: 14px; border-top: 1px solid #334055; font-size: 0.8rem; color: var(--muted); }
+  .highlight { color: #f5a623; }
+  .good { color: #3fb950; } .bad { color: #ff7b72; }
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+<h1>オートタイル修正前後 比較プレビュー</h1>
+<p class="note">Phase 3-⑤A-2 修正。<span class="old">OLD</span> は修正前（mask===15 のみ装飾＝内部に格子、外周装飾なし）、<span class="new">NEW</span> は修正後（内部はプレーン、外周のみ境界装飾）。ゲーム本体を変更せず、<code>src/game/sprites.ts</code> と <code>src/game/renderer/WorldRenderer.ts</code> と同一描画ロジックをブラウザ上で再現した検証用一時ファイルです。</p>
+</header>
+
+<h2>1. 変更の要点</h2>
+<ul>
+<li><b>修正前</b>：<code>getFloorNeighborMask() === 15</code>（4方向すべて同種＝床内部）のみ <code>getAutoTileSprite(...,15)</code> を呼び、内部の4辺すべてに装飾を重ねていた。広い床では内部に格子状ラインが発生。外周・コーナー（mask 0〜14）はプレーンで端処理なし。</li>
+<li><b>修正後</b>：床内部（same===15）はプレーンのまま（格子を排除）。床の外周（同種ではない確定済み方向＝boundary）にのみ陰影装飾を付ける。チャンク未読込の隣は「確定済み境界」から外し、チャンク境界での点滅を防ぐ。</li>
+<li>16×16解像度・4バリエーション決定論・既存タイルID・ワールド生成/保存は変更なし。</li>
+</ul>
+
+<div class="legend">
+<span><span class="chip dir-l"></span>左</span><span><span class="chip dir-r"></span>右</span><span><span class="chip dir-u"></span>上</span><span><span class="chip dir-d"></span>下</span>
+<span style="font-size:0.72rem">空セル＝ヴォイド（未床）。グリッド外＝未読込チャンブ（保守的に未装飾）。</span>
+</div>
+
+<h2>2. レイアウト別 比較（OLD | NEW）</h2>
+
+<div class="pair">
+<div class="cell"><canvas id="l1old" width="120" height="120"></canvas><div class="tag old">OLD</tag><div class="cap">DIRT_FLOOR 広域（内部＝格子）</div></div>
+<div class="cell"><canvas id="l1new" width="120" height="120"></canvas><div class="tag new">NEW</tag><div class="cap">DIRT_FLOOR 広域（内部＝プレーン）</div></div>
+</div>
+
+<div class="pair">
+<div class="cell"><canvas id="l2old" width="120" height="120"></canvas><div class="tag old">OLD</tag><div class="cap">STONE_FLOOR 広域（内部＝格子）</div></div>
+<div class="cell"><canvas id="l2new" width="120" height="120"></canvas><div class="tag new">NEW</tag><div class="cap">STONE_FLOOR 広域（内部＝プレーン）</div></div>
+</div>
+
+<div class="pair">
+<div class="cell"><canvas id="l3old" width="160" height="160"></canvas><div class="tag old">OLD</tag><div class="cap">床の外周（DIRT 矩形、外周装飾なし）</div></div>
+<div class="cell"><canvas id="l3new" width="160" height="160"></canvas><div class="tag new">NEW</tag><div class="cap">床の外周（外周にのみ境界装飾）</div></div>
+</div>
+
+<div class="pair">
+<div class="cell"><canvas id="l4old" width="140" height="140"></canvas><div class="tag old">OLD</tag><div class="cap">L字型（コーナー装飾なし）</div></div>
+<div class="cell"><canvas id="l4new" width="140" height="140"></canvas><div class="tag new">NEW</tag><div class="cap">L字型（外周コーナー装飾）</div></div>
+</div>
+
+<div class="pair">
+<div class="cell"><canvas id="l5old" width="140" height="140"></canvas><div class="tag old">OLD</tag><div class="cap">T字型（端装飾なし）</div></div>
+<div class="cell"><canvas id="l5new" width="140" height="140"></canvas><div class="tag new">NEW</tag><div class="cap">T字型（外周端装飾）</div></div>
+</div>
+
+<div class="pair">
+<div class="cell"><canvas id="l6old" width="140" height="140"></canvas><div class="tag old">OLD</tag><div class="cap">十字型（内部＝格子）</div></div>
+<div class="cell"><canvas id="l6new" width="140" height="140"></canvas><div class="tag new">NEW</tag><div class="cap">十字型（内部＝プレーン）</div></div>
+</div>
+
+<div class="pair">
+<div class="cell"><canvas id="l7old" width="80" height="80"></canvas><div class="tag old">OLD</tag><div class="cap">孤立床（プレーン、端処理なし）</div></div>
+<div class="cell"><canvas id="l7new" width="80" height="80"></canvas><div class="tag new">NEW</tag><div class="cap">孤立床（4辺すべて境界装飾）</div></div>
+</div>
+
+<div class="pair">
+<div class="cell"><canvas id="l8old" width="160" height="100"></canvas><div class="tag old">OLD</tag><div class="cap">土床/石床境界（切れ目）</div></div>
+<div class="cell"><canvas id="l8new" width="160" height="100"></canvas><div class="tag new">NEW</tag><div class="cap">土床/石床境界（境界装飾）</div></div>
+</div>
+
+<div class="pair">
+<div class="cell"><canvas id="l9old" width="140" height="100"></canvas><div class="tag old">OLD</tag><div class="cap">チャンク境界（右端右側未読込）</div></div>
+<div class="cell"><canvas id="l9new" width="140" height="100"></canvas><div class="tag new">NEW</tag><div class="cap">チャンク境界（右端右側未装飾＝点滅防止）</div></div>
+</div>
+
+<h2>3. mask 0〜15 の挙動まとめ（DIRT_FLOOR）</h2>
+<p class="note">各行：左列＝OLD（mask===15 のみ4辺装飾 / それ以外プレーン）、右列＝NEW（内部プレーン / 外周のみ装飾）。</p>
+<div id="maskCompare"></div>
+
+<table>
+<thead><tr><th>mask</th><th>同種隣接</th><th>OLD の見た目</th><th>NEW の見た目</th></tr></thead>
+<tbody id="maskTable"></tbody>
+</table>
+
+<h2>4. エッジ装飾拡大図（NEW、16×16を8倍表示）</h2>
+<div class="row">
+<div class="cell"><canvas id="zLeft" width="128" height="128"></canvas><div class="cap">左辺境界のみ（x=0）</div></div>
+<div class="cell"><canvas id="zTop" width="128" height="128"></canvas><div class="cap">上辺境界のみ（y=0）</div></div>
+<div class="cell"><canvas id="zCorner" width="128" height="128"></canvas><div class="cap">左上コーナー（左＋上）</div></div>
+<div class="cell"><canvas id="zInterior" width="128" height="128"></canvas><div class="cap">内部（装飾なし＝プレーン）</div></div>
+</div>
+
+<script>
+const T=16, S=window.devicePixelRatio||1;
+function seededNoise(x,y,seed){const n=Math.sin(x*127.1+y*311.7+seed*74.7)*43758.5453123;return n-Math.floor(n);}
+function px(ctx,x,y,color,w=1,h=1){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
+function drawSpeckled(ctx,base,shades,seed,density=0.30){px(ctx,0,0,base,16,16);for(let y=0;y<16;y++)for(let x=0;x<16;x++){const r=seededNoise(x,y,seed);if(r<density){const idx=Math.floor(seededNoise(x,y,seed+19)*shades.length);px(ctx,x,y,shades[idx]);}}}
+function drawFloorBase(ctx,tile,v){
+ if(tile==='DIRT'){drawSpeckled(ctx,'#7d553a',['#6e4931','#8b6043','#5c3c27','#4a3221','#a67c52'],1+v*7,0.30);
+  if(v===0){px(ctx,3,5,'#4a3221',2,2);px(ctx,12,11,'#a67c52',2,1);px(ctx,7,14,'#523522',2,1);}
+  else if(v===1){px(ctx,4,4,'#3d2818',2,2);px(ctx,10,10,'#8b6043',2,1);px(ctx,6,12,'#4a3221',2,1);px(ctx,13,3,'#a67c52',1,2);}
+  else if(v===2){px(ctx,5,6,'#4a3221',2,1);px(ctx,11,4,'#3d2818',2,1);px(ctx,3,11,'#8b6043',2,1);px(ctx,14,13,'#523522',1,2);}
+  else if(v===3){px(ctx,8,8,'#4a3221',2,2);px(ctx,2,3,'#a67c52',2,1);px(ctx,13,12,'#523522',2,1);px(ctx,6,3,'#8b6043',1,2);}}
+ else {drawSpeckled(ctx,'#38404d',['#2e3540','#444d5e','#262c36','#1f2630','#545f73'],15+v*11,0.30);
+  if(v===0){px(ctx,3,4,'#1f2630',2,1);px(ctx,12,11,'#545f73',2,1);px(ctx,7,14,'#2e3540',2,1);px(ctx,10,3,'#6b7484',1,2);}
+  else if(v===1){px(ctx,4,4,'#161b22',2,2);px(ctx,10,10,'#444d5e',2,1);px(ctx,6,12,'#262c36',2,1);px(ctx,13,3,'#545f73',1,2);}
+  else if(v===2){px(ctx,5,6,'#262c36',2,1);px(ctx,11,4,'#161b22',2,1);px(ctx,3,11,'#444d5e',2,1);px(ctx,14,13,'#2e3540',1,2);}
+  else if(v===3){px(ctx,8,8,'#262c36',2,2);px(ctx,2,3,'#545f73',2,1);px(ctx,13,12,'#1f2630',2,1);px(ctx,6,3,'#444d5e',1,2);}}
+}
+function drawEdgeSides(ctx,tile,mask){
+ if(tile!=='DIRT'&&tile!=='STONE')return;
+ const edge=tile==='DIRT'?'#3d2818':'#161b22';
+ const hl=tile==='DIRT'?'#a67c52':'#545f73';
+ if(mask&1){px(ctx,0,5,edge,1,2);px(ctx,0,8,hl,1,2);}
+ if(mask&2){px(ctx,15,5,edge,1,2);px(ctx,15,8,hl,1,2);}
+ if(mask&4){px(ctx,5,0,edge,2,1);px(ctx,8,0,hl,2,1);}
+ if(mask&8){px(ctx,5,15,edge,2,1);px(ctx,8,15,hl,2,1);}
+}
+function variant(x,y){return (x*7+y*13)&3;}
+const DIRS=[{dx:-1,dy:0,bit:1,dir:'l'},{dx:1,dy:0,bit:2,dir:'r'},{dx:0,dy:-1,bit:4,dir:'u'},{dx:0,dy:1,bit:8,dir:'d'}];
+function neighborInfo(tiles,W,H,x,y,sideLoaded){
+ const T=tiles[x][y]; if(T===null)return null;
+ let same=0,checked=0;
+ for(const{dx,dy,bit,dir}of DIRS){
+   const nx=x+dx,ny=y+dy;
+   const inb=nx>=0&&nx<W&&ny>=0&&ny<H;
+   const loaded=inb&&(sideLoaded?sideLoaded(x,y,dir):true);
+   if(!loaded) continue;
+   checked|=bit;
+   if(inb){const nt=tiles[nx][ny]; if(nt!==null&&nt===T) same|=bit;}
+ }
+ return {same,checked};
+}
+function cellDecorate(mode,same,checked){
+ if(mode==='old') return (same===15)?15:0;
+ return (same===15)?0:(checked & ~same);
+}
+function renderCell(ctx,x,y,T,same,checked,mode){
+ const v=variant(x,y);
+ ctx.fillStyle='#161823'; ctx.fillRect(0,0,16,16);
+ if(T!==null){ drawFloorBase(ctx,T,v); const dec=cellDecorate(mode,same,checked); drawEdgeSides(ctx,T,dec); }
+}
+function mkCanvas(w,h){const c=document.createElement('canvas');c.width=w*S;c.height=h*S;const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.scale(S,S);return {c,ctx};}
+function drawImageTo(el,c){el.width=c.width;el.height=c.height;el.getContext('2d').drawImage(c,0,0);}
+function renderLayout(el,layout,mode){
+ const {tiles,W,H,sideLoaded}=layout;
+ const {c,ctx}=mkCanvas(W*T,H*T);
+ ctx.fillStyle='#161823'; ctx.fillRect(0,0,W*T,H*T);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){
+   const T=tiles[x][y];
+   if(T===null) continue;
+   const info=neighborInfo(tiles,W,H,x,y,sideLoaded);
+   ctx.save(); ctx.translate(x*T,y*T);
+   renderCell(ctx,x,y,T,info.same,info.checked,mode);
+   ctx.restore();
+ }
+ drawImageTo(el,c);
+}
+
+// ---------- Layout definitions ----------
+function grid(W,H,fill){const a=[];for(let x=0;x<W;x++){a[x]=[];for(let y=0;y<H;y++)a[x][y]=fill;}return a;}
+function setRect(tiles,x0,y0,x1,y1,v){for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++)tiles[x][y]=v;}
+const L1=grid(6,6,'DIRT'); // DIRT 広域
+const L2=grid(6,6,'STONE'); // STONE 広域
+// L3: 床の外周：4x4 DIRT を中央に、周囲を void
+const L3=grid(8,8,null); setRect(L3,2,2,5,5,'DIRT');
+// L4: L字型 DIRT（左列全部＋下行全部）
+const L4=grid(7,7,null); for(let y=0;y<7;y++)tilesSet(L4,0,y,'DIRT'); for(let x=0;x<7;x++)tilesSet(L4,x,6,'DIRT');
+function tilesSet(t,x,y,v){t[x][y]=v;}
+// L5: T字型（上行中央3本＋下に中央から3本）
+const L5=grid(7,7,null); for(let x=2;x<=4;x++)tilesSet(L5,x,1,'DIRT'); for(let y=1;y<=4;y++)tilesSet(L5,3,y,'DIRT');
+// L6: 十字型（中心＋上下左右）
+const L6=grid(7,7,null); tilesSet(L6,3,3,'DIRT'); tilesSet(L6,3,2,'DIRT'); tilesSet(L6,3,4,'DIRT'); tilesSet(L6,2,3,'DIRT'); tilesSet(L6,4,3,'DIRT');
+// L7: 孤立
+const L7=grid(5,5,null); tilesSet(L7,2,2,'DIRT');
+// L8: 土/石境界：左半分 DIRT / 右半分 STONE、上下 void
+const L8=grid(8,6,null); setRect(L8,1,1,3,4,'DIRT'); setRect(L8,4,1,6,4,'STONE');
+// L9: チャンク境界：全 DIRT 6x4、右端(x=5)の右側を未読込扱い
+const L9=grid(6,4,'DIRT');
+const L9sideLoaded=(x,y,dir)=>{ return !(dir==='r'&&x===5); };
+
+function layoutCaption(l){switch(l){case'L1':return 'DIRT_FLOOR 広域';case'L2':return 'STONE_FLOOR 広域';case'L3':return '床の外周（DIRT 矩形）';case'L4':return 'L字型';case'L5':return 'T字型';case'L6':return '十字型';case'L7':return '孤立床';case'L8':return '土床/石床境界';case'L9':return 'チャンク境界（右端未読込）';default:return l;}}
+const layouts=[{id:'L1',tiles:L1,W:6,H:6},{id:'L2',tiles:L2,W:6,H:6},{id:'L3',tiles:L3,W:8,H:8},{id:'L4',tiles:L4,W:7,H:7},{id:'L5',tiles:L5,W:7,H:7},{id:'L6',tiles:L6,W:7,H:7},{id:'L7',tiles:L7,W:5,H:5},{id:'L8',tiles:L8,W:8,H:6},{id:'L9',tiles:L9,W:6,H:4,sideLoaded:L9sideLoaded}];
+for(const{id,tiles,W,H,sideLoaded}of layouts){
+ renderLayout(document.getElementById(id+'old'),{tiles,W,H,sideLoaded},'old');
+ renderLayout(document.getElementById(id+'new'),{tiles,W,H,sideLoaded},'new');
+}
+
+// ---------- mask 0-15 comparison ----------
+const mc=document.getElementById('maskCompare');
+const mt=document.getElementById('maskTable');
+const desc={0:'孤立',1:'左のみ同種',2:'右のみ同種',3:'左右同種',4:'上のみ同種',5:'左上コーナー',6:'右上コーナー',7:'T字・下欠け',8:'下のみ同種',9:'左下コーナー',10:'右下コーナー',11:'T字・上欠け',12:'上下同種',13:'T字・右欠け',14:'T字・左欠け',15:'内部・十字'};
+for(let m=0;m<16;m++){
+ const {c:co,ctxo}=mkCanvas(T,T); ctxo.fillStyle='#161823';ctxo.fillRect(0,0,T,T);
+ // OLD: simulate a cell with exactly these same-neighbors; decorate only if m===15
+ drawFloorBase(ctxo,'DIRT',0); if(m===15) drawEdgeSides(ctxo,'DIRT',15);
+ const {c:cn,ctxn}=mkCanvas(T,T); ctxn.fillStyle='#161823';ctxn.fillRect(0,0,T,T);
+ drawFloorBase(ctxn,'DIRT',0); // NEW: boundary = checked(=15, all loaded) & ~same => decorate sides NOT same
+ drawEdgeSides(ctxn,'DIRT', (~m)&15);
+ const wrap=document.createElement('div');wrap.className='cell';
+ wrap.appendChild(co);wrap.appendChild(cn);
+ const cap=document.createElement('div');cap.className='cap';
+ cap.innerHTML=`mask ${m} (${m.toString(2).padStart(4,'0')}) ${desc[m]}<div style="font-size:0.66rem;margin-top:2px;color:#888">OLD=${m===15?'装飾あり':'プレーン'} / NEW=${((~m)&15)!==0?'外周装飾':'プレーン'}</div>`;
+ wrap.appendChild(cap); mc.appendChild(wrap);
+ const tr=document.createElement('tr');
+ const active=[1,2,4,8].filter(b=>m&b).map(b=>{const n={1:'左',2:'右',4:'上',8:'下'}[b];return n;}).join('、')||'なし';
+ const oldLook=m===15?'<span class="bad">4辺装飾＝格子要因</span>':'<span class="bad">プレーン（端処理なし）</span>';
+ const newLook=((~m)&15)!==0?'<span class="good">外周のみ装飾</span>':'<span class="good">プレーン（内部）</span>';
+ tr.innerHTML=`<td>${m}</td><td>${m.toString(2).padStart(4,'0')}<br><span style="font-size:0.72rem;color:#888">${active}</span></td><td>${oldLook}</td><td>${newLook}</td>`;
+ mt.appendChild(tr);
+}
+
+// ---------- Zoom edge ----------
+function zoom(el,tile,mask){const {c,ctx}=mkCanvas(T,T);ctx.fillStyle='#161823';ctx.fillRect(0,0,T,T);drawFloorBase(ctx,tile,0);drawEdgeSides(ctx,tile,mask);drawImageTo(el,c);}
+zoom(document.getElementById('zLeft'),'DIRT',1);
+zoom(document.getElementById('zTop'),'DIRT',4);
+zoom(document.getElementById('zCorner'),'DIRT',5);
+zoom(document.getElementById('zInterior'),'DIRT',0);
+</script>
+</div>
+<footer>
+検証用一時ファイル。ゲーム本体の素材・セーブデータ・保存形式には影響しません。修正ロジックは src/game/sprites.ts (getAutoTileSprite) と src/game/renderer/WorldRenderer.ts (getFloorNeighborInfo / 床描画ブロック) に実装済み。
+</footer>
+</body>
+</html>

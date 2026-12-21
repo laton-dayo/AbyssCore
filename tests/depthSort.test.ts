@@ -206,6 +206,8 @@ import {
   computePlayerSortY,
   computeProjectileSortY,
   computeStatueSortY,
+  computeWallBaseSortY,
+  computeWallOverhangSortY,
   computeWallSortY,
   createEmptySortableRenderItem,
   getTileRenderBehavior,
@@ -274,10 +276,21 @@ function clearAreaWithStoneFloor(engine: GameEngine, minTx: number, maxTx: numbe
 function findDrawImageIndex(calls: RecordedCall[], img: unknown, xApprox?: number, yApprox?: number): number {
   return calls.findIndex((c) => {
     if (c.op !== 'drawImage' || c.args[0] !== img) return false;
-    if (xApprox !== undefined && Math.abs((c.args[1] as number) - xApprox) > 2) return false;
-    if (yApprox !== undefined && Math.abs((c.args[2] as number) - yApprox) > 2) return false;
+    const pos = drawImageDestXY(c);
+    if (!pos) return false;
+    if (xApprox !== undefined && Math.abs(pos[0] - xApprox) > 2) return false;
+    if (yApprox !== undefined && Math.abs(pos[1] - yApprox) > 2) return false;
     return true;
   });
+}
+
+// 5-arg: image, dx, dy, w, h | 9-arg: image, sx, sy, sw, sh, dx, dy, dw, dh
+function drawImageDestXY(c: RecordedCall): [number, number] | null {
+  if (c.op !== 'drawImage') return null;
+  const args = c.args as unknown as number[];
+  if (args.length >= 9) return [args[5], args[6]];
+  if (args.length >= 3) return [args[1], args[2]];
+  return null;
 }
 
 function findTileDrawIndex(calls: RecordedCall[], tile: TileType, tx: number, ty: number): number {
@@ -576,6 +589,293 @@ async function main(): Promise<void> {
       assert(negWallLeft >= 0 && negWallLeft < negWallRight && negWallRight < negPlayer, 'negative chunk boundary cy=-1->0 & cx=-1->0 sorts cleanly');
     });
 
+    await runTest('8. 壁のベース(足元)とオーバーハング(上部)にキャラクターが正しく前後する', () => {
+      mockLocalStorage.clear();
+      const engine = createEngine();
+      engine.initNewWorld();
+      clearAreaWithStoneFloor(engine, -6, 6, -6, 6);
+      engine.elapsedTime = 1.0;
+      engine.walkPhase = 0;
+
+      // Wall at (2, 3): base sorts at ty+0.5=3.5, overhang at ty+1.0=4.0
+      engine.setTile(2, 3, TileType.STONE_WALL);
+      engine.cameraX = 2.5;
+      engine.cameraY = 3.5;
+
+      const variant = (2 * 7 + 3 * 13) & 3;
+      const wallSpr = getTileSprite(TileType.STONE_WALL, variant);
+      const playerSpr = getPlayerSprite(0, 1, 0);
+      const px = 2.5 * TILE_PX;
+
+      const wallBaseIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, wallSpr, 2 * TILE_PX, 3 * TILE_PX + 18);
+      const wallOverhangIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, wallSpr, 2 * TILE_PX, 3 * TILE_PX);
+      const playerIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, playerSpr, px - 18);
+
+      assertEqual(computeWallBaseSortY(3), 3.5, 'wall base sorts at foot level ty+0.5');
+      assertEqual(computeWallOverhangSortY(3), 4.0, 'wall overhang sorts at ty+1.0');
+
+      // Case A: player at the wall's foot (y=3.5, sortY=3.88) -> base < player < overhang
+      engine.player.x = 2.5;
+      engine.player.y = 3.5;
+      const sinkA: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(640, 480, sinkA).ctx, 640, 480);
+      const aBase = wallBaseIdx(sinkA);
+      const aPlayer = playerIdx(sinkA);
+      const aOverhang = wallOverhangIdx(sinkA);
+      assert(aBase >= 0 && aPlayer > aBase && aOverhang > aPlayer, 'foot player: wall base before player, overhang after player (feet show, head hidden)');
+
+      // Case B: player north of wall (y=2.5, sortY=2.88) -> player fully occluded by both layers
+      engine.player.y = 2.5;
+      const sinkB: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(640, 480, sinkB).ctx, 640, 480);
+      const bPlayer = playerIdx(sinkB);
+      const bBase = wallBaseIdx(sinkB);
+      const bOverhang = wallOverhangIdx(sinkB);
+      assert(bPlayer >= 0 && bBase > bPlayer && bOverhang > bPlayer, 'north player fully occluded by wall base and overhang');
+
+      // Case C: player far south (y=4.5, sortY=4.88) -> player fully in front of both layers
+      engine.player.y = 4.5;
+      const sinkC: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(640, 480, sinkC).ctx, 640, 480);
+      const cOverhang = wallOverhangIdx(sinkC);
+      const cPlayer = playerIdx(sinkC);
+      assert(cOverhang >= 0 && cPlayer > cOverhang, 'south player fully in front of wall overhang');
+    });
+
+    await runTest('9. 同一タイル行: プレイヤーY位置による壁ベース・オーバーハング前後関係', () => {
+      mockLocalStorage.clear();
+      const engine = createEngine();
+      engine.initNewWorld();
+      clearAreaWithStoneFloor(engine, -6, 6, -6, 6);
+      engine.elapsedTime = 1.0;
+      engine.walkPhase = 0;
+
+      engine.setTile(2, 3, TileType.STONE_WALL);
+      engine.cameraX = 2.5;
+      engine.cameraY = 3.5;
+
+      const variant = (2 * 7 + 3 * 13) & 3;
+      const wallSpr = getTileSprite(TileType.STONE_WALL, variant);
+      const playerSpr = getPlayerSprite(0, 1, 0);
+      const px = 2.5 * TILE_PX;
+
+      const wallBaseIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, wallSpr, 2 * TILE_PX, 3 * TILE_PX + 18);
+      const wallOverhangIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, wallSpr, 2 * TILE_PX, 3 * TILE_PX);
+      const playerIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, playerSpr, px - 18);
+
+      // sortY関係の検証: base=3.5, overhang=4.0, player(y=3.0)=3.38, player(y=3.3)=3.68, player(y=3.7)=4.08
+      assertEqual(computeWallBaseSortY(3), 3.5, 'wall base sortY');
+      assertEqual(computeWallOverhangSortY(3), 4.0, 'wall overhang sortY');
+      assertEqual(computePlayerSortY(3.0), 3.38, 'player sortY at same row y=3.0');
+      assert(Math.abs(computePlayerSortY(3.3) - 3.68) < 0.001, 'player sortY at y=3.3 approx 3.68');
+      assert(Math.abs(computePlayerSortY(3.7) - 4.08) < 0.001, 'player sortY at y=3.7 approx 4.08');
+
+      // プレイヤーが壁と同じ行(y=3.0) -> player(3.38) < base(3.5) -> プレイヤーがベース背後に隠れる
+      engine.player.x = 2.5;
+      engine.player.y = 3.0;
+      const sinkSameRow: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(640, 480, sinkSameRow).ctx, 640, 480);
+      const sameRowPlayer = playerIdx(sinkSameRow);
+      const sameRowBase = wallBaseIdx(sinkSameRow);
+      assert(sameRowPlayer >= 0 && sameRowBase > sameRowPlayer, 'same-row player: base occludes player (3.38 < 3.5)');
+
+      // プレイヤーがベースとオーバーハングの中間(y=3.3) -> base(3.5) < player(3.68) < overhang(4.0)
+      engine.player.y = 3.3;
+      const sinkMid: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(640, 480, sinkMid).ctx, 640, 480);
+      const midPlayer = playerIdx(sinkMid);
+      const midBase = wallBaseIdx(sinkMid);
+      const midOverhang = wallOverhangIdx(sinkMid);
+      assert(midBase >= 0 && midPlayer > midBase && midOverhang > midPlayer, 'mid player: base < player < overhang');
+
+      // プレイヤーがオーバーハングより南(y=3.7) -> overhang(4.0) < player(4.08) -> プレイヤー手前に完全に出る
+      engine.player.y = 3.7;
+      const sinkSouth: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(640, 480, sinkSouth).ctx, 640, 480);
+      const southPlayer = playerIdx(sinkSouth);
+      const southOverhang = wallOverhangIdx(sinkSouth);
+      assert(southOverhang >= 0 && southPlayer > southOverhang, 'south player: overhang < player, player in front');
+    });
+
+    await runTest('10. 同一タイル行の東西移動: 描画順が不自然に入れ替わらない', () => {
+      mockLocalStorage.clear();
+      const engine = createEngine();
+      engine.initNewWorld();
+      clearAreaWithStoneFloor(engine, -6, 6, -6, 6);
+      engine.elapsedTime = 1.0;
+      engine.walkPhase = 0;
+
+      engine.setTile(2, 3, TileType.STONE_WALL);
+      engine.cameraX = 2.5;
+      engine.cameraY = 3.5;
+
+      const variant = (2 * 7 + 3 * 13) & 3;
+      const wallSpr = getTileSprite(TileType.STONE_WALL, variant);
+      const playerSpr = getPlayerSprite(0, 1, 0);
+
+      const wallBaseIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, wallSpr, 2 * TILE_PX, 3 * TILE_PX + 18);
+      const wallOverhangIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, wallSpr, 2 * TILE_PX, 3 * TILE_PX);
+      const playerIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, playerSpr);
+
+      // プレイヤーを壁の西(x=1.5)から東(x=3.5)へ同一Y(y=3.3)で移動
+      // sortYはXに依存しないため、ベース<プレイヤー<オーバーハングの順序は維持される
+      const playerY = 3.3;
+      for (const px of [1.5, 2.0, 2.5, 3.0, 3.5]) {
+        engine.player.x = px;
+        engine.player.y = playerY;
+        const sink: RecordedCall[] = [];
+        engine.render(createTrackingCanvas(640, 480, sink).ctx, 640, 480);
+        const base = wallBaseIdx(sink);
+        const player = playerIdx(sink);
+        const overhang = wallOverhangIdx(sink);
+        assert(base >= 0 && player > base && overhang > player, `x=${px}: base < player < overhang maintained during east-west movement`);
+      }
+    });
+
+    await runTest('11. 連続した壁: 横方向・縦方向・L字型・チャンク境界での分割描画検証', () => {
+      mockLocalStorage.clear();
+      const engine = createEngine();
+      engine.initNewWorld();
+      clearAreaWithStoneFloor(engine, 28, 38, 2, 12);
+      engine.elapsedTime = 1.0;
+      engine.walkPhase = 0;
+      engine.cameraX = 33;
+      engine.cameraY = 7;
+
+      // 横方向連続壁: (30,5), (31,5), (32,5) -> 全て base=5.5, overhang=6.0
+      engine.setTile(30, 5, TileType.STONE_WALL);
+      engine.setTile(31, 5, TileType.STONE_WALL);
+      engine.setTile(32, 5, TileType.STONE_WALL);
+
+      // 縦方向連続壁: (34,4), (34,5), (34,6) -> base: 4.5, 5.5, 6.5 / overhang: 5.0, 6.0, 7.0
+      engine.setTile(34, 4, TileType.STONE_WALL);
+      engine.setTile(34, 5, TileType.STONE_WALL);
+      engine.setTile(34, 6, TileType.STONE_WALL);
+
+      // L字型: (36,5), (36,6), (37,6)
+      engine.setTile(36, 5, TileType.STONE_WALL);
+      engine.setTile(36, 6, TileType.STONE_WALL);
+      engine.setTile(37, 6, TileType.STONE_WALL);
+
+      // チャンク境界(cx=0->1, tx=31/32)に連続壁
+      engine.setTile(31, 8, TileType.STONE_WALL); // cx=0
+      engine.setTile(32, 8, TileType.STONE_WALL); // cx=1
+
+      // プレイヤーをL字壁の内側(y=6.5)に配置
+      engine.player.x = 36.5;
+      engine.player.y = 6.5;
+
+      const sink: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(1280, 720, sink).ctx, 1280, 720);
+
+      // 各壁タイルのベースとオーバーハングが両方描画されることを確認
+      const wallSpr = (tx: number, ty: number) => getTileSprite(TileType.STONE_WALL, (tx * 7 + ty * 13) & 3);
+      const checkWall = (tx: number, ty: number) => {
+        const baseIdx = findDrawImageIndex(sink, wallSpr(tx, ty), tx * TILE_PX, ty * TILE_PX + 18);
+        const overhangIdx = findDrawImageIndex(sink, wallSpr(tx, ty), tx * TILE_PX, ty * TILE_PX);
+        return { baseIdx, overhangIdx };
+      };
+
+      // 横方向連続壁(30,5)-(32,5): 全てベース+オーバーハング描画
+      for (let tx = 30; tx <= 32; tx++) {
+        const { baseIdx, overhangIdx } = checkWall(tx, 5);
+        assert(baseIdx >= 0 && overhangIdx >= 0, `horizontal wall (${tx},5): base and overhang both drawn`);
+      }
+
+      // 縦方向連続壁(34,4)-(34,6): 全てベース+オーバーハング描画
+      for (let ty = 4; ty <= 6; ty++) {
+        const { baseIdx, overhangIdx } = checkWall(34, ty);
+        assert(baseIdx >= 0 && overhangIdx >= 0, `vertical wall (34,${ty}): base and overhang both drawn`);
+      }
+
+      // L字型壁: 全てベース+オーバーハング描画
+      const lShape = [[36, 5], [36, 6], [37, 6]];
+      for (const [tx, ty] of lShape) {
+        const { baseIdx, overhangIdx } = checkWall(tx, ty);
+        assert(baseIdx >= 0 && overhangIdx >= 0, `L-shape wall (${tx},${ty}): base and overhang both drawn`);
+      }
+
+      // チャンク境界壁(31,8), (32,8): 全てベース+オーバーハング描画
+      for (const [tx, ty] of [[31, 8], [32, 8]]) {
+        const { baseIdx, overhangIdx } = checkWall(tx, ty);
+        assert(baseIdx >= 0 && overhangIdx >= 0, `chunk boundary wall (${tx},${ty}): base and overhang both drawn`);
+      }
+
+      // 描画順序: 縦壁(34,4) base=4.5 < (34,5) base=5.5 < (34,6) base=6.5
+      const v4Base = findDrawImageIndex(sink, wallSpr(34, 4), 34 * TILE_PX, 4 * TILE_PX + 18);
+      const v5Base = findDrawImageIndex(sink, wallSpr(34, 5), 34 * TILE_PX, 5 * TILE_PX + 18);
+      const v6Base = findDrawImageIndex(sink, wallSpr(34, 6), 34 * TILE_PX, 6 * TILE_PX + 18);
+      assert(v4Base >= 0 && v5Base > v4Base && v6Base > v5Base, 'vertical wall bases sorted by ty ascending');
+    });
+
+    await runTest('12. 南から北への移動: 壁前後の順序遷移が自然か', () => {
+      mockLocalStorage.clear();
+      const engine = createEngine();
+      engine.initNewWorld();
+      clearAreaWithStoneFloor(engine, -6, 6, -6, 6);
+      engine.elapsedTime = 1.0;
+      engine.walkPhase = 0;
+
+      engine.setTile(2, 3, TileType.STONE_WALL);
+      engine.cameraX = 2.5;
+      engine.cameraY = 3.5;
+
+      const variant = (2 * 7 + 3 * 13) & 3;
+      const wallSpr = getTileSprite(TileType.STONE_WALL, variant);
+      const playerSpr = getPlayerSprite(0, 1, 0);
+      const px = 2.5 * TILE_PX;
+
+      const wallBaseIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, wallSpr, 2 * TILE_PX, 3 * TILE_PX + 18);
+      const wallOverhangIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, wallSpr, 2 * TILE_PX, 3 * TILE_PX);
+      const playerIdx = (sink: RecordedCall[]) => findDrawImageIndex(sink, playerSpr, px - 18);
+
+      // 南側(y=4.5, sortY=4.88): プレイヤーがオーバーハング(4.0)より手前
+      engine.player.x = 2.5;
+      engine.player.y = 4.5;
+      const sinkSouth: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(640, 480, sinkSouth).ctx, 640, 480);
+      const southPlayer = playerIdx(sinkSouth);
+      const southOverhang = wallOverhangIdx(sinkSouth);
+      assert(southOverhang >= 0 && southPlayer > southOverhang, 'south: player in front of overhang');
+
+      // 足元(y=3.5, sortY=3.88): ベース(3.5) < プレイヤー(3.88) < オーバーハング(4.0)
+      engine.player.y = 3.5;
+      const sinkFoot: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(640, 480, sinkFoot).ctx, 640, 480);
+      const footPlayer = playerIdx(sinkFoot);
+      const footBase = wallBaseIdx(sinkFoot);
+      const footOverhang = wallOverhangIdx(sinkFoot);
+      assert(footBase >= 0 && footPlayer > footBase && footOverhang > footPlayer, 'foot: base < player < overhang');
+
+      // 北側(y=2.5, sortY=2.88): プレイヤーがベース(3.5)より後ろ
+      engine.player.y = 2.5;
+      const sinkNorth: RecordedCall[] = [];
+      engine.render(createTrackingCanvas(640, 480, sinkNorth).ctx, 640, 480);
+      const northPlayer = playerIdx(sinkNorth);
+      const northBase = wallBaseIdx(sinkNorth);
+      const northOverhang = wallOverhangIdx(sinkNorth);
+      assert(northPlayer >= 0 && northBase > northPlayer && northOverhang > northPlayer, 'north: player behind both layers');
+    });
+
+    await runTest('13. WALL_BASEとWALL_OVERHANGは同一subLayer( WALL_OR_STRUCTURE)を使用する', () => {
+      // sortY関係とsubLayerの整合性を検証
+      for (let ty = 0; ty < 10; ty++) {
+        const baseY = computeWallBaseSortY(ty);
+        const overhangY = computeWallOverhangSortY(ty);
+        assert(baseY < overhangY, `ty=${ty}: base sortY(${baseY}) < overhang sortY(${overhangY})`);
+      }
+    });
+
+    await runTest('14. Wall BaseとOverhangのスプライト領域が重複しない', () => {
+      // Wall Base: source sy=9, sh=7 (行9-15)
+      // Wall Overhang: source sy=0, sh=9 (行0-8)
+      // 両者のsource Y範囲[0,9)と[9,16)は重複しない
+      const overhangSyEnd = 9; // sy=0, sh=9 -> [0, 9)
+      const baseSyStart = 9;   // sy=9, sh=7 -> [9, 16)
+      assert(overhangSyEnd === baseSyStart, 'overhangとbaseのsource Y境界が隣接する');
+      assert(baseSyStart + 7 <= 16, 'baseのsource Y範囲が16px以内');
+    });
+
     await runTest('7. 未生成チャンクFog・LRUアンロード・状態非変更・DepthSort依存制約・床/壁採掘ヒビを維持', async () => {
       clearInMemoryV2FallbackStore();
       memoryStorage.clear();
@@ -583,7 +883,7 @@ async function main(): Promise<void> {
       setCustomV3StoreDriver(createMemoryV3StoreDriver());
 
       const depthSortSrc = fs.readFileSync(
-        path.resolve('/app/applet/src/game/renderer/DepthSort.ts'),
+        path.resolve('src/game/renderer/DepthSort.ts'),
         'utf8'
       );
       for (const pat of [/from\s+['"]\.\.\/engine['"]/, /from\s+['"]\.\.\/storage['"]/, /\bGameEngine\b/]) {

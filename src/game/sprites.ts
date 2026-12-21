@@ -41,6 +41,88 @@ function drawSpeckled(
 }
 
 /**
+ * Places `count` items deterministically inside the 16x16 canvas using seeded
+ * noise, calling `fn(ctx, x, y, seed, i)` for each. Positions are stable per
+ * (seed, variant) so the same world coordinate always draws the same sprite.
+ */
+function scatter(
+  ctx: CanvasRenderingContext2D,
+  seed: number,
+  count: number,
+  fn: (ctx: CanvasRenderingContext2D, x: number, y: number, seed: number, i: number) => void
+) {
+  for (let i = 0; i < count; i++) {
+    const x = Math.floor(seededNoise(i * 17 + 1, seed * 3 + 2, seed + i) * 15);
+    const y = Math.floor(seededNoise(seed + 5, i * 13 + 1, seed + i + 100) * 15);
+    fn(ctx, x, y, seed, i);
+  }
+}
+
+/**
+ * Draws a small irregular blotch (filled rect) of `color` at (x, y).
+ * Sized 1-3px so it reads as a clump of dirt/stone rather than a grid line.
+ */
+function drawBlotch(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  seed: number,
+  i: number
+) {
+  const w = 1 + (seededNoise(x * 3 + i, y * 5 + i, seed) < 0.5 ? 1 : 2);
+  const h = 1 + (seededNoise(x * 7 + i, y * 2 + i, seed + 50) < 0.5 ? 1 : 2);
+  px(ctx, x, y, color, w, h);
+}
+
+/**
+ * Draws a single-pixel stone/pebble of `color` at (x, y).
+ */
+function drawPebble(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string
+) {
+  px(ctx, x, y, color, 1, 1);
+}
+
+/**
+ * Draws a tiny crack (1-2 px line) of `color` starting at (x, y).
+ * `dir` is 'h' for horizontal or 'v' for vertical.
+ */
+function drawCrack(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dir: 'h' | 'v',
+  color: string
+) {
+  const len = 1 + (seededNoise(x + y, x - y, 77) < 0.5 ? 1 : 0);
+  if (dir === 'h') px(ctx, x, y, color, len, 1);
+  else px(ctx, x, y, color, 1, len);
+}
+
+/**
+ * Draws a small irregular grass tuft (2-3 green pixels) at (x, y).
+ * Positions are clamped to the 16x16 canvas so it never bleeds out of bounds.
+ */
+function drawGrassTuft(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number) {
+  const greens = ['#4a7c59', '#2d5924', '#63a64b', '#3a5a3c'];
+  const g = greens[Math.floor(seededNoise(x + y, seed, seed) * greens.length)];
+  px(ctx, Math.min(15, Math.max(0, x)), Math.min(15, Math.max(0, y)), g, 1, 1);
+  if (seededNoise(x + 1, y, seed + 10) < 0.6) {
+    px(ctx, Math.min(15, Math.max(0, x + 1)), Math.min(15, Math.max(0, y)), g, 1, 1);
+  }
+  if (seededNoise(x, y + 1, seed + 20) < 0.6) {
+    px(ctx, Math.min(15, Math.max(0, x)), Math.min(15, Math.max(0, y + 1)), g, 1, 1);
+  }
+  if (seededNoise(x + 1, y + 1, seed + 30) < 0.4) {
+    px(ctx, Math.min(15, Math.max(0, x + 1)), Math.min(15, Math.max(0, y + 1)), g, 1, 1);
+  }
+}
+
+/**
  * Core Keeper style 2.5D wall:
  * - Darker top plateau cap (upper 9px) with crisp rim bevel so walls contrast against warm floors
  * - Deep horizontal lip crease at y=9
@@ -205,6 +287,60 @@ function drawPotionBottle(ctx: CanvasRenderingContext2D, cork: string, liquid: s
 }
 
 const tileCache = new Map<string, HTMLCanvasElement>();
+const autoTileCache = new Map<string, HTMLCanvasElement>();
+
+/**
+ * Auto-tile variant of getTileSprite for DIRT_FLOOR and STONE_FLOOR.
+ * neighborMask bits now mark the sides to decorate: 0=left, 1=right, 2=up, 3=down.
+ * The renderer passes only the confirmed outer-boundary sides (neighbor is a
+ * different/absent floor type). mask === 0 means no boundary decoration
+ * (floor interior or fully enclosed tile), which keeps the base texture
+ * intact and avoids the grid pattern that appeared when every interior tile
+ * was decorated on all four sides.
+ * Keeps the existing 16x16 resolution and 4-variant deterministic generation.
+ */
+export function getAutoTileSprite(tile: TileType, variant: number, neighborMask: number): HTMLCanvasElement {
+  const key = `${tile}_${variant}_${neighborMask}`;
+  const existing = autoTileCache.get(key);
+  if (existing) return existing;
+
+  const base = getTileSprite(tile, variant);
+  const [c, ctx] = createCanvas(16, 16);
+  ctx.drawImage(base, 0, 0);
+
+  if (tile === TileType.DIRT_FLOOR || tile === TileType.STONE_FLOOR) {
+    const edgeColor = tile === TileType.DIRT_FLOOR ? '#3d2818' : '#161b22';
+    const highlightColor = tile === TileType.DIRT_FLOOR ? '#a67c52' : '#545f73';
+
+    const leftEdge = !!(neighborMask & 1);
+    const rightEdge = !!(neighborMask & 2);
+    const upEdge = !!(neighborMask & 4);
+    const downEdge = !!(neighborMask & 8);
+
+    // Decorate only the outer-boundary sides where a same-type neighbor does NOT exist.
+    // Interior tiles (no boundary sides) keep the plain base texture.
+    if (leftEdge) {
+      px(ctx, 0, 5, edgeColor, 1, 2);
+      px(ctx, 0, 8, highlightColor, 1, 2);
+    }
+    if (rightEdge) {
+      px(ctx, 15, 5, edgeColor, 1, 2);
+      px(ctx, 15, 8, highlightColor, 1, 2);
+    }
+    if (upEdge) {
+      px(ctx, 5, 0, edgeColor, 2, 1);
+      px(ctx, 8, 0, highlightColor, 2, 1);
+    }
+    if (downEdge) {
+      px(ctx, 5, 15, edgeColor, 2, 1);
+      px(ctx, 8, 15, highlightColor, 2, 1);
+    }
+  }
+
+  autoTileCache.set(key, c);
+  return c;
+}
+
 const itemIconUrls = new Map<ItemId, string>();
 const dishIconCanvases = new Map<string, HTMLCanvasElement>();
 const dishIconUrls = new Map<string, string>();
@@ -234,64 +370,81 @@ export function getTileSprite(tile: TileType, variant = 0): HTMLCanvasElement {
   const [c, ctx] = createCanvas(16, 16);
 
   switch (tile) {
-    case TileType.DIRT_FLOOR:
-      // Warm terracotta-ochre cave floor matching reference screenshots
-      drawSpeckled(ctx, '#7d553a', ['#6e4931', '#8b6043', '#5c3c27'], 1 + v * 7, 0.26);
-      if (v === 1) {
-        // Dark pebble cluster
-        px(ctx, 3, 5, '#472d1c', 2, 2);
-        px(ctx, 3, 5, '#9e7050', 1, 1);
-        px(ctx, 11, 11, '#523522', 2, 1);
-      } else if (v === 2) {
-        // Small lush green cave grass/moss tuft (as seen in reference screenshots)
-        px(ctx, 4, 11, '#2d5924', 3, 2);
-        px(ctx, 5, 10, '#4a8538', 1, 2);
-        px(ctx, 6, 11, '#63a64b', 1, 1);
-        px(ctx, 11, 4, '#523522', 2, 2);
-      } else if (v === 3) {
-        px(ctx, 9, 7, '#2d5924', 2, 2);
-        px(ctx, 10, 6, '#4a8538', 1, 2);
-        px(ctx, 2, 3, '#9c6f50', 2, 1);
+    case TileType.DIRT_FLOOR: {
+      const dSeed = 1 + v * 7;
+      // Core Keeper dirt cave: warm tan earth as the main subject, with only subtle
+      // dirt clumps and rare stones. Low noise so a wide expanse reads as natural
+      // soil rather than gravel or mold.
+      drawSpeckled(ctx, '#c8a870', ['#b89460', '#a88450', '#987442', '#d8c8b0'], dSeed, 0.18);
+      scatter(ctx, dSeed, 2, (c, x, y) => drawBlotch(c, x, y, '#8c6a40', dSeed, 0));
+      scatter(ctx, dSeed + 10, 1, (c, x, y) => drawBlotch(c, x, y, '#7a5830', dSeed, 1));
+      // Pebbles are minimal: 0-1 per tile, only in some variants, earth-tone colored
+      if (seededNoise(dSeed + 500, dSeed + 600, dSeed) < 0.35) {
+        scatter(ctx, dSeed + 100, 1, (c, x, y) => drawPebble(c, x, y, '#d8c8b0'));
+      }
+      // Grass tufts are rare in dirt caves — ~25% chance of a single tuft per tile
+      if (seededNoise(dSeed + 510, dSeed + 610, dSeed) < 0.25) {
+        scatter(ctx, dSeed + 200, 1, (c, x, y) => drawGrassTuft(c, x, y, dSeed));
+      }
+      // At most one subtle crack total per tile
+      if (seededNoise(dSeed + 520, dSeed + 620, dSeed) < 0.40) {
+        scatter(ctx, dSeed + 300, 1, (c, x, y) => drawCrack(c, x, y, 'h', '#7a5830'));
+      } else if (seededNoise(dSeed + 521, dSeed + 621, dSeed) < 0.40) {
+        scatter(ctx, dSeed + 310, 1, (c, x, y) => drawCrack(c, x, y, 'v', '#7a5830'));
       }
       break;
+    }
 
-    case TileType.STONE_FLOOR:
-      drawSpeckled(ctx, '#38404d', ['#2e3540', '#444d5e', '#262c36'], 15 + v * 11, 0.25);
-      if (v === 1) {
-        px(ctx, 3, 4, '#545f73', 3, 1);
-        px(ctx, 10, 11, '#20252e', 2, 2);
-      } else if (v === 2) {
-        px(ctx, 11, 3, '#545f73', 2, 2);
-        px(ctx, 2, 11, '#20252e', 3, 1);
-      } else if (v === 3) {
-        px(ctx, 6, 7, '#222833', 2, 1);
-        px(ctx, 7, 8, '#222833', 2, 1);
-      }
+    case TileType.STONE_FLOOR: {
+      const sSeed = 15 + v * 11;
+      drawSpeckled(ctx, '#38404d', ['#2e3540', '#444d5e', '#262c36', '#1f2630', '#545f73'], sSeed, 0.35);
+      // Darker stone grains & shadow patches
+      scatter(ctx, sSeed, 5, (c, x, y) => drawBlotch(c, x, y, '#1f2630', sSeed, 0));
+      scatter(ctx, sSeed + 10, 4, (c, x, y) => drawBlotch(c, x, y, '#262c36', sSeed, 1));
+      // Light stone pebbles / highlights
+      scatter(ctx, sSeed + 100, 7, (c, x, y) => drawPebble(c, x, y, '#545f73'));
+      scatter(ctx, sSeed + 110, 4, (c, x, y) => drawPebble(c, x, y, '#6b7484'));
+      // Tiny cracks in the stone
+      scatter(ctx, sSeed + 200, 2, (c, x, y) => drawCrack(c, x, y, 'h', '#161b22'));
+      scatter(ctx, sSeed + 210, 2, (c, x, y) => drawCrack(c, x, y, 'v', '#1f2630'));
       break;
+    }
 
-    case TileType.RUIN_FLOOR:
-      // Sanctuary slate tiles with mortar and subtle cyan energy circuitry
-      px(ctx, 0, 0, '#464f5e', 16, 16);
+    case TileType.RUIN_FLOOR: {
+      const rSeed = 61 + v * 13;
+      // 古代遺跡の石板床：スレート基調、モルタル目地、経年変化の染み
+      drawSpeckled(ctx, '#464f5e', ['#3d4552', '#545f73', '#2d3440', '#6b7688'], rSeed, 0.14);
+      // モルタル目地（2×2 石板の区切り）
       px(ctx, 0, 0, '#2d3440', 16, 1);
       px(ctx, 0, 8, '#2d3440', 16, 1);
       px(ctx, 0, 0, '#2d3440', 1, 8);
       px(ctx, 8, 8, '#2d3440', 1, 8);
-      px(ctx, 2, 2, '#586375', 4, 2);
-      px(ctx, 10, 10, '#586375', 4, 2);
+      // 経年劣化の染み（控えめ、石材と区別する濃淡）
+      scatter(ctx, rSeed, 3, (c, x, y) => drawBlotch(c, x, y, '#2d3440', rSeed, 0));
+      scatter(ctx, rSeed + 10, 2, (c, x, y) => drawBlotch(c, x, y, '#6b7688', rSeed, 1));
+      // 石板の欠け・削れ（極少）
+      scatter(ctx, rSeed + 50, 1, (c, x, y) => drawPebble(c, x, y, '#161b22'));
+      // バリエーション：経年の染み / 微かな苔の跡
       if (v === 1) {
-        px(ctx, 2, 12, '#0284c7', 4, 1);
-        px(ctx, 4, 12, '#38bdf8', 2, 1);
-      } else if (v === 2) {
-        px(ctx, 11, 3, '#0284c7', 1, 4);
-        px(ctx, 11, 4, '#38bdf8', 1, 2);
-      } else if (v === 3) {
         px(ctx, 2, 13, '#386b2e', 2, 1);
-        px(ctx, 12, 5, '#647185', 2, 1);
+        px(ctx, 13, 3, '#445040', 1, 2);
+      } else if (v === 2) {
+        px(ctx, 11, 3, '#6b7688', 1, 3);
+        px(ctx, 3, 13, '#2d3440', 2, 1);
+      } else if (v === 3) {
+        px(ctx, 12, 12, '#586375', 2, 1);
+        px(ctx, 4, 4, '#3d4552', 1, 2);
       }
       break;
+    }
 
-    case TileType.ABYSS_FLOOR:
-      drawSpeckled(ctx, '#201e38', ['#171529', '#2b284a', '#352b5c'], 25 + v * 9, 0.26);
+    case TileType.ABYSS_FLOOR: {
+      const aSeed = 25 + v * 9;
+      drawSpeckled(ctx, '#201e38', ['#171529', '#2b284a', '#352b5c'], aSeed, 0.22);
+      // 深淵の闇と奥行きのある色ムラ（単なる黒ではない）
+      scatter(ctx, aSeed, 3, (c, x, y) => drawBlotch(c, x, y, '#0d0b1a', aSeed, 0));
+      scatter(ctx, aSeed + 10, 2, (c, x, y) => drawBlotch(c, x, y, '#2b284a', aSeed, 1));
+      // 既存の微光アクセントを維持（深淵らしい特殊質感）
       if (v === 1) {
         px(ctx, 5, 4, '#818cf8', 1, 1);
         px(ctx, 11, 11, '#4338ca', 2, 2);
@@ -302,15 +455,36 @@ export function getTileSprite(tile: TileType, variant = 0): HTMLCanvasElement {
         px(ctx, 7, 9, '#22d3ee', 1, 1);
       }
       break;
+    }
 
-    case TileType.WOOD_FLOOR:
+    case TileType.WOOD_FLOOR: {
+      const wSeed = 71 + v * 17;
+      // 木材床：板の継ぎ目と木目（縦方向の板、4 枚）
       px(ctx, 0, 0, '#8f5830', 16, 16);
-      for (let y = 0; y < 16; y += 4) {
-        px(ctx, 0, y, '#593419', 16, 1);
-        px(ctx, (y * 3 + v * 2) % 14, y + 1, '#6e4220', 1, 3);
-        px(ctx, 2, y + 2, '#a86b3d', 5, 1);
-      }
+      // 板の継ぎ目（縦線、x = 4 / 8 / 12）
+      px(ctx, 4, 0, '#593419', 1, 16);
+      px(ctx, 8, 0, '#593419', 1, 16);
+      px(ctx, 12, 0, '#593419', 1, 16);
+      // 板ごとの自然な色の違い
+      px(ctx, 0, 0, '#a86b3d', 4, 16);
+      px(ctx, 5, 0, '#7a4a20', 3, 16);
+      px(ctx, 9, 0, '#9c5f2e', 3, 16);
+      px(ctx, 13, 0, '#6e4220', 3, 16);
+      // 木目（縦方向の筋、板ごとに位置をずらす）
+      const gx1 = 1 + Math.floor(seededNoise(wSeed, wSeed + 1, wSeed) * 3);
+      const gx2 = 5 + Math.floor(seededNoise(wSeed + 2, wSeed + 3, wSeed) * 3);
+      const gx3 = 9 + Math.floor(seededNoise(wSeed + 4, wSeed + 5, wSeed) * 3);
+      const gx4 = 13 + Math.floor(seededNoise(wSeed + 6, wSeed + 7, wSeed) * 2);
+      px(ctx, gx1, 0, '#593419', 1, 16);
+      px(ctx, gx2, 0, '#7a4a20', 1, 16);
+      px(ctx, gx3, 0, '#593419', 1, 16);
+      px(ctx, gx4, 0, '#6e4220', 1, 16);
+      // 節・色ムラ（控えめ、1 ヶ所）
+      const kx = 3 + Math.floor(seededNoise(wSeed + 10, wSeed + 11, wSeed) * 9);
+      const ky = Math.floor(seededNoise(wSeed + 20, wSeed + 21, wSeed) * 16);
+      px(ctx, kx, ky, '#593419', 2, 1);
       break;
+    }
 
     case TileType.GOLD_FLOOR:
       px(ctx, 0, 0, '#b5871e', 16, 16);
@@ -370,9 +544,21 @@ export function getTileSprite(tile: TileType, variant = 0): HTMLCanvasElement {
       px(ctx, 10, 10, '#c2724f', 5, 5);
       break;
 
-    case TileType.SAND_FLOOR:
-      drawSpeckled(ctx, '#d4b475', ['#c29f5f', '#e5c88a', '#b38e4f'], 111 + v * 5, 0.28);
+    case TileType.SAND_FLOOR: {
+      const sSeed = 111 + v * 5;
+      drawSpeckled(ctx, '#d4b475', ['#c29f5f', '#e5c88a', '#b38e4f', '#f3e5ab'], sSeed, 0.18);
+      // 砂の自然な色むら（細かい粒状、砂利ではない）
+      scatter(ctx, sSeed, 4, (c, x, y) => drawBlotch(c, x, y, '#e5c88a', sSeed, 0));
+      scatter(ctx, sSeed + 10, 3, (c, x, y) => drawBlotch(c, x, y, '#b38e4f', sSeed, 1));
+      // 浅い風紋（控えめ、バリエーションごとに位置を変える）
+      const rx = 4 + Math.floor(seededNoise(sSeed, sSeed + 1, sSeed) * 8);
+      const ry = 6 + Math.floor(seededNoise(sSeed + 2, sSeed + 3, sSeed) * 6);
+      px(ctx, rx, ry, '#e5c88a', 5, 1);
+      const rx2 = 8 + Math.floor(seededNoise(sSeed + 4, sSeed + 5, sSeed) * 6);
+      const ry2 = 10 + Math.floor(seededNoise(sSeed + 6, sSeed + 7, sSeed) * 4);
+      px(ctx, rx2, ry2, '#c29f5f', 4, 1);
       break;
+    }
 
     case TileType.JUNGLE_FLOOR:
       drawSpeckled(ctx, '#2f6833', ['#225226', '#418244', '#1b401e'], 121 + v * 5, 0.28);

@@ -11,6 +11,7 @@ import {
   getMalugazSprite,
   getMerchantSprite,
   getPlayerSprite,
+  getAutoTileSprite,
   getTileSprite,
 } from '../sprites';
 import { CraftingStation, CropType, EnemyType, TileType } from '../types';
@@ -24,6 +25,8 @@ import {
   computeMerchantSortY,
   computePlayerSortY,
   computeProjectileSortY,
+  computeWallBaseSortY,
+  computeWallOverhangSortY,
   createEmptySortableRenderItem,
   getTileRenderBehavior,
   RenderLayer,
@@ -35,6 +38,7 @@ import type {
   CookingPotRenderVisualState,
   FurnaceRenderVisualState,
   ReadonlyChunkData,
+  ReadonlyChunkRenderView,
   RenderWorldSnapshot,
 } from './RenderWorldSnapshot';
 
@@ -54,6 +58,52 @@ interface LightSource {
   midColor?: string;
   bloomColor?: string;
   bloomRadius?: number;
+}
+
+/**
+ * Computes floor neighbor information for auto-tiling.
+ * Bits: 0=left, 1=right, 2=up, 3=down.
+ * - `same`: bit set when the loaded neighbor chunk's tile equals `baseFloor`.
+ * - `checked`: bit set when the neighbor chunk was loaded and generated
+ *   (the tile is known). Unloaded/unexplored neighbor chunks are NOT checked,
+ *   so their sides are never treated as a confirmed boundary. This prevents
+ *   the floor edge from flickering when a neighboring chunk finishes loading.
+ * Checks chunk.tiles (not baseFloors) so structures/walls break connections.
+ */
+interface FloorNeighborInfo {
+  same: number;
+  checked: number;
+}
+
+function getFloorNeighborInfo(
+  chunkCache: ReadonlyChunkRenderView,
+  chunkSize: number,
+  ntx: number,
+  nty: number,
+  baseFloor: TileType
+): FloorNeighborInfo {
+  let same = 0;
+  let checked = 0;
+  const dirs: Array<{ dx: number; dy: number; bit: number }> = [
+    { dx: -1, dy: 0, bit: 1 },
+    { dx: 1, dy: 0, bit: 2 },
+    { dx: 0, dy: -1, bit: 4 },
+    { dx: 0, dy: 1, bit: 8 },
+  ];
+  for (const { dx, dy, bit } of dirs) {
+    const ntx2 = ntx + dx;
+    const nty2 = nty + dy;
+    const cx2 = Math.floor(ntx2 / chunkSize);
+    const cy2 = Math.floor(nty2 / chunkSize);
+    const chunk = chunkCache.getChunk(cx2, cy2);
+    if (!chunk || !chunk.generated) continue;
+    checked |= bit;
+    const lx2 = ntx2 - cx2 * chunkSize;
+    const ly2 = nty2 - cy2 * chunkSize;
+    const idx2 = ly2 * chunkSize + lx2;
+    if (chunk.tiles[idx2] === baseFloor) same |= bit;
+  }
+  return { same, checked };
 }
 
 export function computeFurnaceLightSpec(
@@ -448,7 +498,26 @@ export class WorldRenderer {
 
         if (!behavior.isFullOpaqueTile) {
           const floorVar = (tx * 7 + ty * 13) & 3;
-          ctx.drawImage(getTileSprite(baseFloor, floorVar), pxX, pxY, tilePx, tilePx);
+          let floorSprite = getTileSprite(baseFloor, floorVar);
+          if (baseFloor === TileType.DIRT_FLOOR || baseFloor === TileType.STONE_FLOOR) {
+            const { same, checked } = getFloorNeighborInfo(
+              chunkCache,
+              chunkSize,
+              ntx,
+              nty,
+              baseFloor
+            );
+            if (same === 15) {
+              // 床の内部：境界装飾を付けず既存テクスチャを維持（格子模様を防ぐ）
+              floorSprite = getTileSprite(baseFloor, floorVar);
+            } else {
+              // 床の外周：同種ではない（確定済み）方向にのみ境界装飾を付ける。
+              // 読込済みでない隣は boundary に含めず、チャンク境界での点滅を防ぐ。
+              const boundary = checked & ~same;
+              floorSprite = getAutoTileSprite(baseFloor, floorVar, boundary);
+            }
+          }
+          ctx.drawImage(floorSprite, pxX, pxY, tilePx, tilePx);
         }
 
         if (behavior.layer === RenderLayer.GROUND) {
@@ -457,6 +526,38 @@ export class WorldRenderer {
           const variant = isAnimatedGround ? animFrame % 4 : (tx * 7 + ty * 13) & 3;
           ctx.drawImage(getTileSprite(t, variant), pxX, pxY, tilePx, tilePx);
           drawMiningDamageCracks(ctx, snapshot, tx, ty, pxX, pxY);
+        } else if (behavior.kind === SortableRenderKind.WALL) {
+          const baseItem = this.allocSortItem();
+          baseItem.kind = SortableRenderKind.WALL_BASE;
+          baseItem.sortY = computeWallBaseSortY(ty);
+          baseItem.subLayer = behavior.subLayer;
+          baseItem.sortX = tx + 0.5;
+          baseItem.tieOrder = 0;
+          baseItem.tieId = '';
+          baseItem.tx = tx;
+          baseItem.ty = ty;
+          baseItem.tile = t;
+          baseItem.numericArg = 0;
+          baseItem.flagArg = false;
+          baseItem.refIndex = -1;
+          baseItem.extraX = 0;
+          baseItem.extraY = 0;
+
+          const overhangItem = this.allocSortItem();
+          overhangItem.kind = SortableRenderKind.WALL_OVERHANG;
+          overhangItem.sortY = computeWallOverhangSortY(ty);
+          overhangItem.subLayer = behavior.subLayer;
+          overhangItem.sortX = tx + 0.5;
+          overhangItem.tieOrder = 0;
+          overhangItem.tieId = '';
+          overhangItem.tx = tx;
+          overhangItem.ty = ty;
+          overhangItem.tile = t;
+          overhangItem.numericArg = 0;
+          overhangItem.flagArg = false;
+          overhangItem.refIndex = -1;
+          overhangItem.extraX = 0;
+          overhangItem.extraY = 0;
         } else {
           const item = this.allocSortItem();
           item.kind = behavior.kind!;
@@ -877,7 +978,39 @@ export class WorldRenderer {
     for (let i = 0; i < this.activeSortItems.length; i++) {
       const item = this.activeSortItems[i];
       switch (item.kind) {
-        case SortableRenderKind.WALL:
+        case SortableRenderKind.WALL_BASE: {
+          const tx = item.tx;
+          const ty = item.ty;
+          const t = item.tile;
+          const pxX = tx * tilePx;
+          const pxY = ty * tilePx;
+          const variant = (tx * 7 + ty * 13) & 3;
+          ctx.drawImage(getTileSprite(t, variant), 0, 9, 16, 7, pxX, pxY + 18, tilePx, 14);
+          break;
+        }
+
+        case SortableRenderKind.WALL_OVERHANG: {
+          const tx = item.tx;
+          const ty = item.ty;
+          const t = item.tile;
+          const pxX = tx * tilePx;
+          const pxY = ty * tilePx;
+          const variant = (tx * 7 + ty * 13) & 3;
+          ctx.drawImage(getTileSprite(t, variant), 0, 0, 16, 9, pxX, pxY, tilePx, 18);
+
+          if (isOreTile(t)) {
+            const pulse = Math.sin(snapshot.elapsedTime * 4 + tx * 2.1 + ty * 1.7);
+            if (pulse > 0.65) {
+              ctx.fillStyle = '#ffffff';
+              ctx.fillRect(pxX + 16, pxY + 16, 6, 6);
+              ctx.fillRect(pxX + 40, pxY + 28, 4, 4);
+            }
+          }
+
+          drawMiningDamageCracks(ctx, snapshot, tx, ty, pxX, pxY);
+          break;
+        }
+
         case SortableRenderKind.STRUCTURE:
         case SortableRenderKind.TILE_PROP: {
           const tx = item.tx;

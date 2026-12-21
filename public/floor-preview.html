@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>床テクスチャ品質改善 プレビュー (Phase 3-⑤A-4)</title>
+<style>
+  :root { --bg: #12121e; --muted: #9aa0b2; --text: #e8eaee; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; padding: 18px; }
+  header { border-bottom: 1px solid #334055; padding-bottom: 12px; margin-bottom: 18px; }
+  h1 { font-size: 1.3rem; margin: 0 0 4px 0; letter-spacing: -0.5px; }
+  h2 { font-size: 1rem; margin: 22px 0 7px 0; color: #cfd8e4; border-bottom: 1px solid #334055; padding-bottom: 3px; }
+  h3 { font-size: 0.86rem; margin: 14px 0 5px 0; color: #b9c2d0; }
+  p.note { font-size: 0.84rem; color: var(--muted); margin: 4px 0 14px 0; max-width: 960px; line-height: 1.5; }
+  canvas { image-rendering: pixelated; background: #161823; border: 1px solid #334055; display: block; margin: 2px; }
+  .row { display: flex; gap: 14px; align-items: flex-start; flex-wrap: wrap; margin-bottom: 16px; }
+  .panel { display: flex; flex-direction: column; align-items: center; }
+  .cap { font-size: 0.78rem; color: var(--muted); margin-top: 5px; text-align: center; line-height: 1.3; max-width: 200px; }
+  .tag { font-size: 0.7rem; font-weight: bold; padding: 1px 6px; border-radius: 3px; margin-bottom: 3px; }
+  .ref { background: #3a3a4a; color: #cfd8e4; border: 1px solid #5c5c6f; }
+  .new { background: #2a3a3a; color: #58d68d; border: 1px solid #305c4f; }
+  table { border-collapse: collapse; font-size: 0.8rem; margin-top: 8px; width: 100%; }
+  th, td { border: 1px solid #334055; padding: 4px 6px; text-align: left; color: var(--text); }
+  th { background: #2a2a3a; color: #cfd8e4; }
+  tr:nth-child(even) td { background: #1c1c2a; }
+  .legend { display: flex; gap: 14px; font-size: 0.78rem; color: var(--muted); margin-bottom: 10px; flex-wrap: wrap; }
+  .page { max-width: 1100px; margin: 0 auto; }
+  footer { margin-top: 32px; padding-top: 12px; border-top: 1px solid #334055; font-size: 0.78rem; color: var(--muted); }
+  .strip { display: flex; gap: 0; border: 1px solid #334055; background: #161823; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="page">
+<header>
+<h1>床テクスチャ品質改善 プレビュー (Phase 3-⑤A-4)</h1>
+<p class="note">RUIN_FLOOR / ABYSS_FLOOR / SAND_FLOOR / WOOD_FLOOR の改善後テクスチャ。STONE_FLOOR・DIRT_FLOOR は比較用参照（Phase 3-⑤A-3 で改善済み）。DIRT_FLOOR・STONE_FLOOR は本改善の対象外。Canvas2D / 16×16 / 4バリエーション / 決定論的描画 / 既存キャッシュ構造を維持。</p>
+</header>
+
+<h2>1. 単体タイル（各バリエーション v0〜v3）</h2>
+<p class="note">同じ座標では常に同じ見た目。素材ごとに異なる描画パターンで、並べたときに一目で区別できることを重視。</p>
+
+<div class="row">
+  <div class="panel">
+    <div style="display:flex;gap:8px;">
+      <div class="cellv"><canvas id="rr0" width="64" height="64"></canvas><div class="tag ref">STONE v0</div></div>
+      <div class="cellv"><canvas id="rr1" width="64" height="64"></canvas><div class="tag ref">STONE v1</div></div>
+      <div class="cellv"><canvas id="rr2" width="64" height="64"></canvas><div class="tag ref">STONE v2</div></div>
+      <div class="cellv"><canvas id="rr3" width="64" height="64"></canvas><div class="tag ref">STONE v3</div></div>
+    </div>
+    <div class="cap">STONE_FLOOR（参照：改善済み）</div>
+  </div>
+  <div class="panel">
+    <div style="display:flex;gap:8px;">
+      <div class="cellv"><canvas id="ru0" width="64" height="64"></canvas><div class="tag new">RUIN v0</div></div>
+      <div class="cellv"><canvas id="ru1" width="64" height="64"></canvas><div class="tag new">RUIN v1</div></div>
+      <div class="cellv"><canvas id="ru2" width="64" height="64"></canvas><div class="tag new">RUIN v2</div></div>
+      <div class="cellv"><canvas id="ru3" width="64" height="64"></canvas><div class="tag new">RUIN v3</div></div>
+    </div>
+    <div class="cap">RUIN_FLOOR：石板＋モルタル目地＋経年染み</div>
+  </div>
+  <div class="panel">
+    <div style="display:flex;gap:8px;">
+      <div class="cellv"><canvas id="ab0" width="64" height="64"></canvas><div class="tag new">ABYSS v0</div></div>
+      <div class="cellv"><canvas id="ab1" width="64" height="64"></canvas><div class="tag new">ABYSS v1</div></div>
+      <div class="cellv"><canvas id="ab2" width="64" height="64"></canvas><div class="tag new">ABYSS v2</div></div>
+      <div class="cellv"><canvas id="ab3" width="64" height="64"></canvas><div class="tag new">ABYSS v3</div></div>
+    </div>
+    <div class="cap">ABYSS_FLOOR：深い闇＋奥行きの色ムラ＋微光</div>
+  </div>
+  <div class="panel">
+    <div style="display:flex;gap:8px;">
+      <div class="cellv"><canvas id="sa0" width="64" height="64"></canvas><div class="tag new">SAND v0</div></div>
+      <div class="cellv"><canvas id="sa1" width="64" height="64"></canvas><div class="tag new">SAND v1</div></div>
+      <div class="cellv"><canvas id="sa2" width="64" height="64"></canvas><div class="tag new">SAND v2</div></div>
+      <div class="cellv"><canvas id="sa3" width="64" height="64"></canvas><div class="tag new">SAND v3</div></div>
+    </div>
+    <div class="cap">SAND_FLOOR：細かい粒状＋自然な色むら</div>
+  </div>
+  <div class="panel">
+    <div style="display:flex;gap:8px;">
+      <div class="cellv"><canvas id="wd0" width="64" height="64"></canvas><div class="tag new">WOOD v0</div></div>
+      <div class="cellv"><canvas id="wd1" width="64" height="64"></canvas><div class="tag new">WOOD v1</div></div>
+      <div class="cellv"><canvas id="wd2" width="64" height="64"></canvas><div class="tag new">WOOD v2</div></div>
+      <div class="cellv"><canvas id="wd3" width="64" height="64"></canvas><div class="tag new">WOOD v3</div></div>
+    </div>
+    <div class="cap">WOOD_FLOOR：板継ぎ目＋縦木目＋板ごと色違い</div>
+  </div>
+</div>
+
+<h2>2. 広域表示（8×8 タイル）</h2>
+<p class="note">同じ模様が規則的に繰り返さず、素材の質感が自然に広がるかを確認。</p>
+<div class="row">
+  <div class="panel"><canvas id="wstone" width="128" height="128"></canvas><div class="cap">STONE_FLOOR 8×8</div></div>
+  <div class="panel"><canvas id="wruin" width="128" height="128"></canvas><div class="cap">RUIN_FLOOR 8×8</div></div>
+  <div class="panel"><canvas id="wabyss" width="128" height="128"></canvas><div class="cap">ABYSS_FLOOR 8×8</div></div>
+  <div class="panel"><canvas id="wsand" width="128" height="128"></canvas><div class="cap">SAND_FLOOR 8×8</div></div>
+  <div class="panel"><canvas id="wwood" width="128" height="128"></canvas><div class="cap">WOOD_FLOOR 8×8</div></div>
+</div>
+
+<h2>3. 異なる床素材を隣接させた表示</h2>
+<p class="note">素材の違いが境界で自然に伝わり、互いになじむかを確認。</p>
+<div class="panel">
+  <div class="strip" id="adjacency"></div>
+  <div class="cap">RUIN | STONE | SAND | WOOD | ABYSS | DIRT（各 4 タイル幅）</div>
+</div>
+
+<h2>4. 改善内容まとめ</h2>
+<table>
+<thead><tr><th>素材</th><th>改善前の問題</th><th>改善内容</th></tr></thead>
+<tbody>
+<tr><td>RUIN_FLOOR</td><td>平坦な石板＋モルタルのみで質感が薄く、遺跡らしさが不足</td><td>スレートベースに石材グレイン、モルタル目地、経年染み・欠けを追加。バリエーションで経年の染み/苔跡を変化</td></tr>
+<tr><td>ABYSS_FLOOR</td><td>スパッケルのみで奥行きが浅く、単調な暗色</td><td>闇のブロッチ＋色ムラで奥行きを追加。既存の微光アクセントは維持し、発光は追加しない</td></tr>
+<tr><td>SAND_FLOOR</td><td>スパッケルのみで砂らしさが弱く、粒状感が不足</td><td>細かな粒状ベースに自然な色むらと控えめな風紋を追加。砂利や土とは区別</td></tr>
+<tr><td>WOOD_FLOOR</td><td>横線の帯模様で板の方向性・木目が乏しく、木材らしさ不足</td><td>縦方向の板＋継ぎ目＋板ごとの色違い＋縦木目＋節を追加</td></tr>
+<tr><td>STONE_FLOOR</td><td>（対象外）Phase 3-⑤A-3 で既に改善済み</td><td>変更なし。参照として掲載</td></tr>
+<tr><td>DIRT_FLOOR</td><td>（対象外）Phase 3-⑤A-3 で既に改善済み</td><td>変更なし。参照として掲載</td></tr>
+</tbody>
+</table>
+
+<script>
+const T=16, S=window.devicePixelRatio||1;
+function seededNoise(x,y,seed){const n=Math.sin(x*127.1+y*311.7+seed*74.7)*43758.5453123;return n-Math.floor(n);}
+function px(ctx,x,y,color,w=1,h=1){ctx.fillStyle=color;ctx.fillRect(x,y,w,h);}
+function drawSpeckled(ctx,base,shades,seed,density=0.25){px(ctx,0,0,base,16,16);for(let y=0;y<16;y++)for(let x=0;x<16;x++){const r=seededNoise(x,y,seed);if(r<density){const idx=Math.floor(seededNoise(x,y,seed+19)*shades.length);px(ctx,x,y,shades[idx]);}}}
+function scatter(ctx,seed,count,fn){for(let i=0;i<count;i++){const x=Math.floor(seededNoise(i*17+1,seed*3+2,seed+i)*15);const y=Math.floor(seededNoise(seed+5,i*13+1,seed+i+100)*15);fn(ctx,x,y,seed,i);}}
+function drawBlotch(ctx,x,y,color,seed,i){const w=1+(seededNoise(x*3+i,y*5+i,seed)<0.5?1:2);const h=1+(seededNoise(x*7+i,y*2+i,seed+50)<0.5?1:2);px(ctx,x,y,color,w,h);}
+function drawPebble(ctx,x,y,color){px(ctx,x,y,color,1,1);}
+function drawCrack(ctx,x,y,dir,color){const len=1+(seededNoise(x+y,x-y,77)<0.5?1:0);if(dir==='h')px(ctx,x,y,color,len,1);else px(ctx,x,y,color,1,len);}
+
+function variant(x,y){return (x*7+y*13)&3;}
+
+function drawDirt(ctx,v){
+  const dSeed=1+v*7;
+  drawSpeckled(ctx,'#c8a870',['#b89460','#a88450','#987442','#d8c8b0'],dSeed,0.18);
+  scatter(ctx,dSeed,2,(c,x,y)=>drawBlotch(c,x,y,'#8c6a40',dSeed,0));
+  scatter(ctx,dSeed+10,1,(c,x,y)=>drawBlotch(c,x,y,'#7a5830',dSeed,1));
+  if(seededNoise(dSeed+500,dSeed+600,dSeed)<0.35){scatter(ctx,dSeed+100,1,(c,x,y)=>drawPebble(c,x,y,'#d8c8b0'));}
+  if(seededNoise(dSeed+510,dSeed+610,dSeed)<0.25){scatter(ctx,dSeed+200,1,(c,x,y)=>{const g=['#4a7c59','#2d5924','#63a64b','#3a5a3c'][Math.floor(seededNoise(x+y,dSeed,dSeed)*4)];px(ctx,x,y,g,1,1);},dSeed);}
+  if(seededNoise(dSeed+520,dSeed+620,dSeed)<0.40){scatter(ctx,dSeed+300,1,(c,x,y)=>drawCrack(c,x,y,'h','#7a5830'));}
+  else if(seededNoise(dSeed+521,dSeed+621,dSeed)<0.40){scatter(ctx,dSeed+310,1,(c,x,y)=>drawCrack(c,x,y,'v','#7a5830'));}
+}
+function drawStone(ctx,v){
+  const sSeed=15+v*11;
+  drawSpeckled(ctx,'#38404d',['#2e3540','#444d5e','#262c36','#1f2630','#545f73'],sSeed,0.35);
+  scatter(ctx,sSeed,5,(c,x,y)=>drawBlotch(c,x,y,'#1f2630',sSeed,0));
+  scatter(ctx,sSeed+10,4,(c,x,y)=>drawBlotch(c,x,y,'#262c36',sSeed,1));
+  scatter(ctx,sSeed+100,7,(c,x,y)=>drawPebble(c,x,y,'#545f73'));
+  scatter(ctx,sSeed+110,4,(c,x,y)=>drawPebble(c,x,y,'#6b7484'));
+  scatter(ctx,sSeed+200,2,(c,x,y)=>drawCrack(c,x,y,'h','#161b22'));
+  scatter(ctx,sSeed+210,2,(c,x,y)=>drawCrack(c,x,y,'v','#1f2630'));
+}
+function drawRuin(ctx,v){
+  const rSeed=61+v*13;
+  drawSpeckled(ctx,'#464f5e',['#3d4552','#545f73','#2d3440','#6b7688'],rSeed,0.14);
+  px(ctx,0,0,'#2d3440',16,1);
+  px(ctx,0,8,'#2d3440',16,1);
+  px(ctx,0,0,'#2d3440',1,8);
+  px(ctx,8,8,'#2d3440',1,8);
+  scatter(ctx,rSeed,3,(c,x,y)=>drawBlotch(c,x,y,'#2d3440',rSeed,0));
+  scatter(ctx,rSeed+10,2,(c,x,y)=>drawBlotch(c,x,y,'#6b7688',rSeed,1));
+  scatter(ctx,rSeed+50,1,(c,x,y)=>drawPebble(c,x,y,'#161b22'));
+  if(v===1){px(ctx,2,13,'#386b2e',2,1);px(ctx,13,3,'#445040',1,2);}
+  else if(v===2){px(ctx,11,3,'#6b7688',1,3);px(ctx,3,13,'#2d3440',2,1);}
+  else if(v===3){px(ctx,12,12,'#586375',2,1);px(ctx,4,4,'#3d4552',1,2);}
+}
+function drawAbyss(ctx,v){
+  const aSeed=25+v*9;
+  drawSpeckled(ctx,'#201e38',['#171529','#2b284a','#352b5c'],aSeed,0.22);
+  scatter(ctx,aSeed,3,(c,x,y)=>drawBlotch(c,x,y,'#0d0b1a',aSeed,0));
+  scatter(ctx,aSeed+10,2,(c,x,y)=>drawBlotch(c,x,y,'#2b284a',aSeed,1));
+  if(v===1){px(ctx,5,4,'#818cf8',1,1);px(ctx,11,11,'#4338ca',2,2);}
+  else if(v===2){px(ctx,10,5,'#c084fc',1,1);px(ctx,3,10,'#2c284f',3,1);}
+  else if(v===3){px(ctx,7,9,'#22d3ee',1,1);}
+}
+function drawSand(ctx,v){
+  const sSeed=111+v*5;
+  drawSpeckled(ctx,'#d4b475',['#c29f5f','#e5c88a','#b38e4f','#f3e5ab'],sSeed,0.18);
+  scatter(ctx,sSeed,4,(c,x,y)=>drawBlotch(c,x,y,'#e5c88a',sSeed,0));
+  scatter(ctx,sSeed+10,3,(c,x,y)=>drawBlotch(c,x,y,'#b38e4f',sSeed,1));
+  const rx=4+Math.floor(seededNoise(sSeed,sSeed+1,sSeed)*8);
+  const ry=6+Math.floor(seededNoise(sSeed+2,sSeed+3,sSeed)*6);
+  px(ctx,rx,ry,'#e5c88a',5,1);
+  const rx2=8+Math.floor(seededNoise(sSeed+4,sSeed+5,sSeed)*6);
+  const ry2=10+Math.floor(seededNoise(sSeed+6,sSeed+7,sSeed)*4);
+  px(ctx,rx2,ry2,'#c29f5f',4,1);
+}
+function drawWood(ctx,v){
+  const wSeed=71+v*17;
+  px(ctx,0,0,'#8f5830',16,16);
+  px(ctx,4,0,'#593419',1,16);
+  px(ctx,8,0,'#593419',1,16);
+  px(ctx,12,0,'#593419',1,16);
+  px(ctx,0,0,'#a86b3d',4,16);
+  px(ctx,5,0,'#7a4a20',3,16);
+  px(ctx,9,0,'#9c5f2e',3,16);
+  px(ctx,13,0,'#6e4220',3,16);
+  const gx1=1+Math.floor(seededNoise(wSeed,wSeed+1,wSeed)*3);
+  const gx2=5+Math.floor(seededNoise(wSeed+2,wSeed+3,wSeed)*3);
+  const gx3=9+Math.floor(seededNoise(wSeed+4,wSeed+5,wSeed)*3);
+  const gx4=13+Math.floor(seededNoise(wSeed+6,wSeed+7,wSeed)*2);
+  px(ctx,gx1,0,'#593419',1,16);
+  px(ctx,gx2,0,'#7a4a20',1,16);
+  px(ctx,gx3,0,'#593419',1,16);
+  px(ctx,gx4,0,'#6e4220',1,16);
+  const kx=3+Math.floor(seededNoise(wSeed+10,wSeed+11,wSeed)*9);
+  const ky=Math.floor(seededNoise(wSeed+20,wSeed+21,wSeed)*16);
+  px(ctx,kx,ky,'#593419',2,1);
+}
+
+const drawers={STONE:drawStone,RUIN:drawRuin,ABYSS:drawAbyss,SAND:drawSand,WOOD:drawWood,DIRT:drawDirt};
+
+function mkCanvas(w,h){const c=document.createElement('canvas');c.width=w*S;c.height=h*S;const ctx=c.getContext('2d');ctx.imageSmoothingEnabled=false;ctx.scale(S,S);return {c,ctx};}
+function drawImageTo(el,c){el.width=c.width;el.height=c.height;el.getContext('2d').drawImage(c,0,0);}
+function renderTile(el,name,v){const {c,ctx}=mkCanvas(T,T);ctx.fillStyle='#161823';ctx.fillRect(0,0,T,T);drawers[name](ctx,v);drawImageTo(el,c);}
+function renderArea(el,name,cols,rows){const {c,ctx}=mkCanvas(cols*T,rows*T);ctx.fillStyle='#161823';ctx.fillRect(0,0,cols*T,rows*T);for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){ctx.save();ctx.translate(x*T,y*T);drawers[name](ctx,variant(x,y));ctx.restore();}drawImageTo(el,c);}
+
+// Single tiles v0-v3
+for(let v=0;v<4;v++){
+  renderTile(document.getElementById('rr'+v),'STONE',v);
+  renderTile(document.getElementById('ru'+v),'RUIN',v);
+  renderTile(document.getElementById('ab'+v),'ABYSS',v);
+  renderTile(document.getElementById('sa'+v),'SAND',v);
+  renderTile(document.getElementById('wd'+v),'WOOD',v);
+}
+// Wide areas
+renderArea(document.getElementById('wstone'),'STONE',8,8);
+renderArea(document.getElementById('wruin'),'RUIN',8,8);
+renderArea(document.getElementById('wabyss'),'ABYSS',8,8);
+renderArea(document.getElementById('wsand'),'SAND',8,8);
+renderArea(document.getElementById('wwood'),'WOOD',8,8);
+
+// Adjacency strip
+const names=['RUIN','STONE','SAND','WOOD','ABYSS','DIRT'];
+const strip=document.getElementById('adjacency');
+const {c:ac,ctx:actx}=mkCanvas(names.length*4*T,4*T);
+actx.fillStyle='#161823';actx.fillRect(0,0,names.length*4*T,4*T);
+names.forEach((name,ni)=>{
+  for(let y=0;y<4;y++)for(let x=0;x<4;x++){
+    actx.save();actx.translate(ni*4*T+x*T,y*T);drawers[name](actx,variant(x,y));actx.restore();
+  }
+});
+drawImageTo(strip,ac);
+</script>
+</div>
+<footer>
+検証用一時ファイル。src/game/sprites.ts の現在実装を再現。描画ロジックは Phase 3-⑤A-4 の改善後（RUIN/ABYSS/SAND/WOOD）および Phase 3-⑤A-3 既存（STONE/DIRT）を参照。
+</footer>
+</body>
+</html>

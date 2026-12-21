@@ -476,15 +476,15 @@ async function main(): Promise<void> {
 
     await runTest('3. WorldRendererとRenderWorldSnapshotがGameEngineおよび書込・永続化系へ依存しない', () => {
       const worldRendererSrc = fs.readFileSync(
-        path.resolve('/app/applet/src/game/renderer/WorldRenderer.ts'),
+        path.resolve('src/game/renderer/WorldRenderer.ts'),
         'utf8'
       );
       const snapshotSrc = fs.readFileSync(
-        path.resolve('/app/applet/src/game/renderer/RenderWorldSnapshot.ts'),
+        path.resolve('src/game/renderer/RenderWorldSnapshot.ts'),
         'utf8'
       );
       const depthSortSrc = fs.readFileSync(
-        path.resolve('/app/applet/src/game/renderer/DepthSort.ts'),
+        path.resolve('src/game/renderer/DepthSort.ts'),
         'utf8'
       );
 
